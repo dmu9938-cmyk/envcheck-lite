@@ -48,6 +48,30 @@ class TestEnvSchema(unittest.TestCase):
             parsed = load_dotenv(env_file, override=True)
             self.assertEqual(parsed, {"FOO": "bar", "BAZ": "123"})
 
+    def test_load_dotenv_export_comments_and_bom(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / ".env"
+            env_file.write_text(
+                'export TOKEN=abc\nPORT=8000 # web\nHASH="a # b" # note\nP=x#y\n',
+                encoding="utf-8-sig",
+            )
+            parsed = load_dotenv(env_file, override=True)
+            self.assertEqual(
+                parsed, {"TOKEN": "abc", "PORT": "8000", "HASH": "a # b", "P": "x#y"}
+            )
+
+    def test_errors_never_include_values(self) -> None:
+        env = {"DB": "mysql://admin:hunter2@db/x", "N": "hunter2", "B": "hunter2"}
+        schema = EnvSchema(env).require_url("DB").require_int("N").require_bool("B")
+        with self.assertRaises(EnvValidationError) as ctx:
+            schema.validate()
+        self.assertNotIn("hunter2", str(ctx.exception))
+
+    def test_malformed_urls_are_reported(self) -> None:
+        for url in ("http://[", "http://host:abc", "http://:80"):
+            with self.assertRaises(EnvValidationError, msg=url):
+                EnvSchema({"U": url}).require_url("U").validate()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -5,7 +5,7 @@ Zero-dependency typed environment variable validation for Python applications an
 ## Installation
 
 ```bash
-pip install envcheck-lite
+pip install git+https://github.com/dmu9938-cmyk/envcheck-lite.git
 ```
 
 ## Quickstart
@@ -27,9 +27,13 @@ config = (
 print(config["PORT"])  # Typed as int
 ```
 
+Error messages name the variable but never print its value, so secrets stay out of your logs.
+
 ## Roadmap
 
-See the pinned [Roadmap issue](https://github.com/dmu9938-cmyk/envcheck-lite/issues) for upcoming features (`float` support, dataclass mapping, and CLI check mode).
+- `float` and list validators
+- Typed dataclass mapping
+- CLI check mode
 
 ## Contributing & Security
 

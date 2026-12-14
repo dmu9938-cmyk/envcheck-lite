@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -25,20 +26,39 @@ def load_dotenv(path: str | Path = ".env", *, override: bool = False) -> dict[st
     if not file_path.is_file():
         return loaded
 
-    for raw_line in file_path.read_text(encoding="utf-8").splitlines():
+    for raw_line in file_path.read_text(encoding="utf-8-sig").splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-            value = value[1:-1]
+        key = re.sub(r"^export\s+", "", key.strip())
+        if not key:
+            continue
+        value = _parse_value(value.strip())
         loaded[key] = value
         if override or key not in os.environ:
             os.environ[key] = value
 
     return loaded
+
+
+def _parse_value(value: str) -> str:
+    """Strip surrounding quotes, or a trailing comment from an unquoted value."""
+    quoted = re.match(r"""(["'])(.*?)\1\s*(?:#.*)?$""", value)
+    if quoted:
+        return quoted.group(2)
+    if value.startswith("#"):
+        return ""
+    return re.split(r"\s+#", value, maxsplit=1)[0]
+
+
+def _is_valid_url(value: str, schemes: Sequence[str]) -> bool:
+    try:
+        parsed = urlparse(value)
+        parsed.port  # Raises ValueError if the port is not a valid number.
+    except ValueError:
+        return False
+    return parsed.scheme in schemes and bool(parsed.hostname)
 
 
 class EnvSchema:
@@ -126,7 +146,7 @@ class EnvSchema:
                 choices = opts.get("choices")
                 if choices is not None and value not in choices:
                     errors.append(
-                        f"{name}: expected one of {list(choices)}, got '{value}'"
+                        f"{name}: expected one of {list(choices)}"
                     )
                 else:
                     result[name] = value
@@ -135,14 +155,14 @@ class EnvSchema:
                 try:
                     parsed_int = int(value)
                 except ValueError:
-                    errors.append(f"{name}: expected integer, got '{value}'")
+                    errors.append(f"{name}: expected integer")
                     continue
                 min_val = opts.get("min_val")
                 max_val = opts.get("max_val")
                 if min_val is not None and parsed_int < min_val:
-                    errors.append(f"{name}: must be >= {min_val}, got {parsed_int}")
+                    errors.append(f"{name}: must be >= {min_val}")
                 elif max_val is not None and parsed_int > max_val:
-                    errors.append(f"{name}: must be <= {max_val}, got {parsed_int}")
+                    errors.append(f"{name}: must be <= {max_val}")
                 else:
                     result[name] = parsed_int
 
@@ -154,18 +174,17 @@ class EnvSchema:
                     result[name] = False
                 else:
                     errors.append(
-                        f"{name}: expected boolean (true/false/1/0), got '{value}'"
+                        f"{name}: expected boolean (true/false, 1/0, yes/no or on/off)"
                     )
 
             elif kind == "url":
-                parsed_url = urlparse(value)
                 allowed_schemes = opts["schemes"]
-                if parsed_url.scheme not in allowed_schemes or not parsed_url.netloc:
-                    errors.append(
-                        f"{name}: expected valid URL with scheme {list(allowed_schemes)}, got '{value}'"
-                    )
-                else:
+                if _is_valid_url(value, allowed_schemes):
                     result[name] = value
+                else:
+                    errors.append(
+                        f"{name}: expected valid URL with scheme {list(allowed_schemes)}"
+                    )
 
         if errors:
             raise EnvValidationError(errors)
